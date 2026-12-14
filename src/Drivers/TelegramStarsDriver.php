@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace Nuklon\PaymentGateway\Drivers;
 
+use InvalidArgumentException;
 use Nuklon\PaymentGateway\DTO\CreatePaymentRequest;
 use Nuklon\PaymentGateway\DTO\PaymentResponse;
 use Nuklon\PaymentGateway\DTO\WebhookPayload;
 use Nuklon\PaymentGateway\Enums\PaymentStatus;
 use Nuklon\PaymentGateway\Exceptions\PaymentException;
+use Nuklon\PaymentGateway\ValueObjects\Money;
 use Psr\Http\Client\ClientInterface;
 use Psr\Http\Message\RequestFactoryInterface;
 use Psr\Http\Message\ServerRequestInterface;
@@ -29,13 +31,16 @@ final readonly class TelegramStarsDriver extends AbstractJsonDriver
 
     public function create(CreatePaymentRequest $request): PaymentResponse
     {
-        if (strtoupper($request->currency) !== 'XTR') {
-            throw new PaymentException('TelegramStarsDriver supports only XTR currency.');
+        if ($request->money->currency !== 'XTR') {
+            throw new PaymentException(
+                "TelegramStarsDriver supports only XTR currency, got '{$request->money->currency}'."
+            );
         }
 
-        $starsAmount = (int) $request->amount;
-        if ($starsAmount <= 0) {
-            throw new PaymentException('Telegram Stars amount must be a positive integer.');
+        try {
+            $starsAmount = $request->money->toInt();
+        } catch (InvalidArgumentException $e) {
+            throw new PaymentException('Telegram Stars amount must be a whole integer: ' . $e->getMessage(), 0, $e);
         }
 
         $title = (string) ($request->extra['title'] ?? 'Оплата заказа #' . $request->orderId);
@@ -98,12 +103,12 @@ final readonly class TelegramStarsDriver extends AbstractJsonDriver
                     ],
                 );
             }
+
             return new WebhookPayload(
                 transactionId: $queryId,
                 orderId: $orderId,
                 status: PaymentStatus::Ignored,
-                amount: (int) ($update['pre_checkout_query']['total_amount'] ?? 0),
-                currency: 'XTR',
+                money: null,
                 rawPayload: $update,
             );
         }
@@ -112,14 +117,20 @@ final readonly class TelegramStarsDriver extends AbstractJsonDriver
         if (isset($update['message']['successful_payment']) && is_array($update['message']['successful_payment'])) {
             /** @var array<string, mixed> $payment */
             $payment = $update['message']['successful_payment'];
+            $totalAmount = (int) ($payment['total_amount'] ?? 0);
+
+            try {
+                $money = Money::ofStars($totalAmount);
+            } catch (InvalidArgumentException $e) {
+                throw new PaymentException('Invalid Telegram Stars amount in webhook: ' . $e->getMessage(), 0, $e);
+            }
 
             return new WebhookPayload(
                 transactionId: (string) ($payment['telegram_payment_charge_id'] ?? ''),
                 orderId: (string) ($payment['invoice_payload'] ?? ''),
                 status: PaymentStatus::Paid,
-                amount: (int) ($payment['total_amount'] ?? 0),
-                currency: (string) ($payment['currency'] ?? 'XTR'),
-                rawPayload: $data = $update,
+                money: $money,
+                rawPayload: $update,
             );
         }
 
@@ -128,8 +139,7 @@ final readonly class TelegramStarsDriver extends AbstractJsonDriver
             transactionId: '',
             orderId: '',
             status: PaymentStatus::Ignored,
-            amount: 0,
-            currency: 'XTR',
+            money: null,
             rawPayload: $update,
         );
     }

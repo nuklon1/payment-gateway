@@ -2,11 +2,14 @@
 
 declare(strict_types=1);
 
-namespace Nuklon\PaymentGateway\Tests;
+namespace Nuklon\PaymentGateway\Tests\Drivers;
 
 use Nuklon\PaymentGateway\Drivers\TelegramStarsDriver;
+use Nuklon\PaymentGateway\DTO\CreatePaymentRequest;
 use Nuklon\PaymentGateway\Enums\PaymentStatus;
-use Nuklon\PaymentGateway\Tests\Support\MockHttpClient;
+use Nuklon\PaymentGateway\Exceptions\PaymentException;
+use Nuklon\PaymentGateway\Tests\General\MockHttpClient;
+use Nuklon\PaymentGateway\ValueObjects\Money;
 use Nyholm\Psr7\Factory\Psr17Factory;
 use PHPUnit\Framework\TestCase;
 
@@ -22,9 +25,46 @@ final class TelegramStarsDriverTest extends TestCase
     }
 
     /**
+     * Проверяет создание ссылки на оплату звездами и отклонение неподдерживаемой валюты
+     */
+    public function testCreateInvoiceLinkAndRejectNonXtrCurrency(): void
+    {
+        $driver = new TelegramStarsDriver(
+            botToken: '123:ABC',
+            httpClient: $this->httpClient,
+            requestFactory: $this->factory,
+            streamFactory: $this->factory,
+        );
+
+        $this->httpClient->enqueueResponse(
+            $this->factory->createResponse(200)->withBody(
+                $this->factory->createStream((string) json_encode([
+                    'ok' => true,
+                    'result' => 'https://t.me',
+                ]))
+            )
+        );
+
+        $response = $driver->create(new CreatePaymentRequest(
+            orderId: 'order-200',
+            money: Money::ofStars(50),
+            description: '50 Stars Pack',
+        ));
+
+        self::assertSame('order-200', $response->transactionId);
+        self::assertSame('https://t.me', $response->paymentUrl);
+        self::assertSame(PaymentStatus::Pending, $response->status);
+
+        $sentBody = json_decode((string) $this->httpClient->sentRequests[0]->getBody(), true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame('XTR', $sentBody['currency']);
+        self::assertSame(50, $sentBody['prices'][0]['amount']);
+
+        $this->expectException(PaymentException::class);
+        $driver->create(new CreatePaymentRequest('order-201', new Money(100, 'RUB')));
+    }
+
+    /**
      * Проверяет подтверждение pre_checkout_query (с вызовом answerPreCheckoutQuery) и разбор successful_payment
-     *
-     * @return void
      */
     public function testPreCheckoutAndSuccessfulPayment(): void
     {
@@ -58,6 +98,7 @@ final class TelegramStarsDriverTest extends TestCase
 
         $preCheckoutRes = $driver->handleWebhook($preCheckoutReq);
         self::assertSame(PaymentStatus::Ignored, $preCheckoutRes->status);
+        self::assertNull($preCheckoutRes->money);
         self::assertCount(1, $this->httpClient->sentRequests);
         self::assertStringContainsString('/answerPreCheckoutQuery', (string) $this->httpClient->sentRequests[0]->getUri());
 
@@ -81,6 +122,9 @@ final class TelegramStarsDriverTest extends TestCase
         self::assertSame(PaymentStatus::Paid, $paidRes->status);
         self::assertSame('tg_charge_777', $paidRes->transactionId);
         self::assertSame('order-200', $paidRes->orderId);
-        self::assertSame(50, $paidRes->amount);
+        self::assertNotNull($paidRes->money);
+        self::assertSame('50', $paidRes->money->amount);
+        self::assertSame('XTR', $paidRes->money->currency);
+        self::assertSame(50, $paidRes->money->toInt());
     }
 }

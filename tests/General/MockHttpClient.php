@@ -2,12 +2,13 @@
 
 declare(strict_types=1);
 
-namespace Nuklon\PaymentGateway\Tests\Support;
+namespace Nuklon\PaymentGateway\Tests\General;
 
 use Psr\Http\Client\ClientExceptionInterface;
 use Psr\Http\Client\ClientInterface;
 use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
+use RuntimeException;
 use Throwable;
 
 final class MockHttpClient implements ClientInterface
@@ -44,7 +45,7 @@ final class MockHttpClient implements ClientInterface
                 throw $next;
             }
 
-            throw new class($next->getMessage(), 0, $next) extends \RuntimeException implements ClientExceptionInterface {};
+            throw new class($next->getMessage(), 0, $next) extends RuntimeException implements ClientExceptionInterface {};
         }
 
         return $next;

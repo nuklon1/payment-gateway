@@ -2,13 +2,14 @@
 
 declare(strict_types=1);
 
-namespace Nuklon\PaymentGateway\Tests;
+namespace Nuklon\PaymentGateway\Tests\Drivers;
 
 use Nuklon\PaymentGateway\Drivers\PlategaDriver;
 use Nuklon\PaymentGateway\DTO\CreatePaymentRequest;
 use Nuklon\PaymentGateway\Enums\PaymentStatus;
 use Nuklon\PaymentGateway\Exceptions\PaymentException;
-use Nuklon\PaymentGateway\Tests\Support\MockHttpClient;
+use Nuklon\PaymentGateway\Tests\General\MockHttpClient;
+use Nuklon\PaymentGateway\ValueObjects\Money;
 use Nyholm\Psr7\Factory\Psr17Factory;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -26,9 +27,6 @@ final class PlategaDriverTest extends TestCase
 
     /**
      * Проверяет создание платежа без paymentMethod: идёт в /v2/transaction/process и передаёт заголовки/параметры
-     *
-     * @return void
-     * @throws \JsonException
      */
     public function testCreateWithoutPaymentMethodUsesV2Endpoint(): void
     {
@@ -52,8 +50,7 @@ final class PlategaDriverTest extends TestCase
 
         $response = $driver->create(new CreatePaymentRequest(
             orderId: 'order-10',
-            amount: 500,
-            currency: 'rub',
+            money: new Money(500, 'rub'),
             description: 'Order #10',
             returnUrl: 'https://example.com/ok',
             failUrl: 'https://example.com/fail',
@@ -72,6 +69,7 @@ final class PlategaDriverTest extends TestCase
         /** @var array<string, mixed> $body */
         $body = json_decode((string) $sent->getBody(), true, 512, JSON_THROW_ON_ERROR);
         self::assertArrayNotHasKey('paymentMethod', $body);
+        self::assertSame('500.00', $body['paymentDetails']['amount']);
         self::assertSame('RUB', $body['paymentDetails']['currency']);
         self::assertSame('https://example.com/ok', $body['return']);
         self::assertSame('https://example.com/fail', $body['failedUrl']);
@@ -80,9 +78,6 @@ final class PlategaDriverTest extends TestCase
 
     /**
      * Проверяет создание платежа с paymentMethod: идёт в /transaction/process и приводит paymentMethod к int
-     *
-     * @return void
-     * @throws \JsonException
      */
     public function testCreateWithPaymentMethodUsesStandardEndpoint(): void
     {
@@ -105,8 +100,7 @@ final class PlategaDriverTest extends TestCase
 
         $response = $driver->create(new CreatePaymentRequest(
             orderId: 'order-11',
-            amount: 1200,
-            currency: 'RUB',
+            money: new Money(1200, 'RUB'),
             description: 'SBP order',
             extra: ['paymentMethod' => '2'],
         ));
@@ -124,11 +118,6 @@ final class PlategaDriverTest extends TestCase
 
     /**
      * Проверяет маппинг статусов вебхука Platega в единый enum PaymentStatus
-     *
-     * @param string $gatewayStatus
-     * @param PaymentStatus $expectedStatus
-     * @return void
-     * @throws \JsonException
      */
     #[DataProvider('webhookStatusProvider')]
     public function testWebhookStatuses(string $gatewayStatus, PaymentStatus $expectedStatus): void
@@ -159,8 +148,9 @@ final class PlategaDriverTest extends TestCase
         self::assertSame('pl_tx_99', $webhook->transactionId);
         self::assertSame('order-99', $webhook->orderId);
         self::assertSame($expectedStatus, $webhook->status);
-        self::assertSame(250.5, $webhook->amount);
-        self::assertSame('RUB', $webhook->currency);
+        self::assertNotNull($webhook->money);
+        self::assertSame('250.5', $webhook->money->amount);
+        self::assertSame('RUB', $webhook->money->currency);
     }
 
     /**
@@ -178,8 +168,6 @@ final class PlategaDriverTest extends TestCase
 
     /**
      * Проверяет отказ при неверных заголовках авторизации вебхука Platega
-     *
-     * @return void
      */
     public function testWebhookRejectsInvalidCredentials(): void
     {
