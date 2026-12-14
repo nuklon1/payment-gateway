@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace Nuklon\PaymentGateway\Drivers;
 
+use InvalidArgumentException;
 use Nuklon\PaymentGateway\DTO\CreatePaymentRequest;
 use Nuklon\PaymentGateway\DTO\PaymentResponse;
 use Nuklon\PaymentGateway\DTO\WebhookPayload;
 use Nuklon\PaymentGateway\Enums\PaymentStatus;
 use Nuklon\PaymentGateway\Exceptions\PaymentException;
+use Nuklon\PaymentGateway\ValueObjects\Money;
 use Psr\Http\Client\ClientInterface;
 use Psr\Http\Message\RequestFactoryInterface;
 use Psr\Http\Message\ServerRequestInterface;
@@ -29,10 +31,16 @@ final readonly class PlategaDriver extends AbstractJsonDriver
 
     public function create(CreatePaymentRequest $request): PaymentResponse
     {
+        try {
+            $formattedAmount = $request->money->format(2);
+        } catch (InvalidArgumentException $e) {
+            throw new PaymentException('Invalid amount precision for Platega: ' . $e->getMessage(), 0, $e);
+        }
+
         $payload = [
             'paymentDetails' => [
-                'amount' => $request->amount,
-                'currency' => strtoupper($request->currency),
+                'amount' => $formattedAmount,
+                'currency' => $request->money->currency,
             ],
             'description' => $request->description,
             'payload' => $request->orderId,
@@ -104,12 +112,20 @@ final readonly class PlategaDriver extends AbstractJsonDriver
             default => PaymentStatus::Pending,
         };
 
+        try {
+            $money = new Money(
+                amount: (string) ($data['amount'] ?? '0'),
+                currency: (string) ($data['currency'] ?? 'RUB'),
+            );
+        } catch (InvalidArgumentException $e) {
+            throw new PaymentException('Invalid Platega webhook amount or currency: ' . $e->getMessage(), 0, $e);
+        }
+
         return new WebhookPayload(
             transactionId: (string) ($data['id'] ?? ''),
             orderId: (string) ($data['payload'] ?? ''),
             status: $status,
-            amount: (float) ($data['amount'] ?? 0),
-            currency: (string) ($data['currency'] ?? 'RUB'),
+            money: $money,
             rawPayload: $data,
         );
     }

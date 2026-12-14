@@ -2,12 +2,12 @@
 
 declare(strict_types=1);
 
-namespace Nuklon\PaymentGateway\Tests;
+namespace Nuklon\PaymentGateway\Tests\General;
 
 use Nuklon\PaymentGateway\Drivers\CryptoBotDriver;
 use Nuklon\PaymentGateway\DTO\CreatePaymentRequest;
 use Nuklon\PaymentGateway\Exceptions\PaymentException;
-use Nuklon\PaymentGateway\Tests\Support\MockHttpClient;
+use Nuklon\PaymentGateway\ValueObjects\Money;
 use Nyholm\Psr7\Factory\Psr17Factory;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
@@ -33,15 +33,13 @@ final class JsonTransportErrorsTest extends TestCase
 
     /**
      * Проверяет оборачивание ошибки HTTP-транспорта в PaymentException с сохранением исходного исключения
-     *
-     * @return void
      */
     public function testHttpTransportExceptionWrapsIntoPaymentException(): void
     {
         $this->httpClient->enqueueException(new RuntimeException('Network timeout'));
 
         try {
-            $this->driver->create(new CreatePaymentRequest('ord-1', 10, 'USDT'));
+            $this->driver->create(new CreatePaymentRequest('ord-1', new Money(10, 'USDT')));
             self::fail('Expected PaymentException on transport error.');
         } catch (PaymentException $e) {
             self::assertSame('HTTP transport error: Network timeout', $e->getMessage());
@@ -51,8 +49,6 @@ final class JsonTransportErrorsTest extends TestCase
 
     /**
      * Проверяет выброс PaymentException, если шлюз вернул невалидный JSON (например, HTML-страницу ошибки)
-     *
-     * @return void
      */
     public function testInvalidJsonResponseThrowsPaymentException(): void
     {
@@ -63,7 +59,7 @@ final class JsonTransportErrorsTest extends TestCase
         );
 
         try {
-            $this->driver->create(new CreatePaymentRequest('ord-1', 10, 'USDT'));
+            $this->driver->create(new CreatePaymentRequest('ord-1', new Money(10, 'USDT')));
             self::fail('Expected PaymentException on invalid JSON response.');
         } catch (PaymentException $e) {
             self::assertStringContainsString('Invalid JSON response (HTTP 200):', $e->getMessage());
@@ -72,8 +68,6 @@ final class JsonTransportErrorsTest extends TestCase
 
     /**
      * Проверяет выброс PaymentException при HTTP >= 400 и извлечение текста ошибки из ответа шлюза
-     *
-     * @return void
      */
     public function testHttpErrorStatusThrowsPaymentExceptionWithMessage(): void
     {
@@ -86,7 +80,7 @@ final class JsonTransportErrorsTest extends TestCase
         );
 
         try {
-            $this->driver->create(new CreatePaymentRequest('ord-1', 0.001, 'USDT'));
+            $this->driver->create(new CreatePaymentRequest('ord-1', new Money('0.001', 'USDT')));
             self::fail('Expected PaymentException on HTTP 400 error.');
         } catch (PaymentException $e) {
             self::assertSame('Gateway error (HTTP 400): Amount is too small', $e->getMessage());
@@ -95,8 +89,6 @@ final class JsonTransportErrorsTest extends TestCase
 
     /**
      * Проверяет выброс PaymentException при битом JSON в теле входящего вебхука
-     *
-     * @return void
      */
     public function testInvalidWebhookJsonThrowsPaymentException(): void
     {

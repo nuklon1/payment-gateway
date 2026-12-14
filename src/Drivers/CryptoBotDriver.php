@@ -9,6 +9,7 @@ use Nuklon\PaymentGateway\DTO\PaymentResponse;
 use Nuklon\PaymentGateway\DTO\WebhookPayload;
 use Nuklon\PaymentGateway\Enums\PaymentStatus;
 use Nuklon\PaymentGateway\Exceptions\PaymentException;
+use Nuklon\PaymentGateway\ValueObjects\Money;
 use Psr\Http\Client\ClientInterface;
 use Psr\Http\Message\RequestFactoryInterface;
 use Psr\Http\Message\ServerRequestInterface;
@@ -16,6 +17,8 @@ use Psr\Http\Message\StreamFactoryInterface;
 
 final readonly class CryptoBotDriver extends AbstractJsonDriver
 {
+    private const array FIAT_CURRENCIES = ['RUB', 'USD', 'EUR', 'BYN', 'UAH', 'GBP', 'CNY', 'KZT', 'UZS', 'GEL', 'TRY', 'AMD', 'THB', 'INR', 'BRL', 'IDR', 'AZN', 'AED', 'PLN', 'ILS'];
+
     public function __construct(
         private string $apiToken,
         ClientInterface $httpClient,
@@ -28,12 +31,22 @@ final readonly class CryptoBotDriver extends AbstractJsonDriver
 
     public function create(CreatePaymentRequest $request): PaymentResponse
     {
+        $currency = $request->money->currency;
+
         $payload = [
-            'asset' => strtoupper($request->currency),
-            'amount' => (string) $request->amount,
+            'amount' => $request->money->amount,
             'description' => $request->description,
             'payload' => $request->orderId,
         ];
+
+        // Поддержка как прямой оплаты в крипте (USDT/TON), так и фиатного счета (RUB -> крипта по курсу CryptoBot)
+        if (in_array($currency, self::FIAT_CURRENCIES, true)) {
+            $payload['currency_type'] = 'fiat';
+            $payload['fiat'] = $currency;
+        } else {
+            $payload['currency_type'] = 'crypto';
+            $payload['asset'] = $currency;
+        }
 
         if ($request->returnUrl !== null) {
             $payload['paid_btn_name'] = 'callback';
@@ -86,8 +99,7 @@ final readonly class CryptoBotDriver extends AbstractJsonDriver
                 transactionId: '',
                 orderId: '',
                 status: PaymentStatus::Ignored,
-                amount: 0,
-                currency: '',
+                money: null,
                 rawPayload: $data,
             );
         }
@@ -101,12 +113,21 @@ final readonly class CryptoBotDriver extends AbstractJsonDriver
             default => PaymentStatus::Pending,
         };
 
+        // Если счет был выставлен в фиате, CryptoBot возвращает currency_type = 'fiat' и поле 'fiat'
+        $currency = ($invoice['currency_type'] ?? 'crypto') === 'fiat'
+            ? (string) ($invoice['fiat'] ?? '')
+            : (string) ($invoice['asset'] ?? '');
+
+        $money = new Money(
+            amount: (string) ($invoice['amount'] ?? '0'),
+            currency: $currency,
+        );
+
         return new WebhookPayload(
             transactionId: (string) ($invoice['invoice_id'] ?? ''),
             orderId: (string) ($invoice['payload'] ?? ''),
             status: $status,
-            amount: (float) ($invoice['amount'] ?? 0),
-            currency: (string) ($invoice['asset'] ?? ''),
+            money: $money,
             rawPayload: $data,
         );
     }

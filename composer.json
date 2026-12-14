@@ -22,6 +22,7 @@
     "require": {
         "php": "^8.4",
         "ext-json": "*",
+        "ext-bcmath": "*",
         "psr/http-client": "^1.0",
         "psr/http-factory": "^1.1",
         "psr/http-message": "^2.0"

@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Nuklon\PaymentGateway\Tests;
+namespace Nuklon\PaymentGateway\Tests\General;
 
 use Nuklon\PaymentGateway\Contracts\PaymentDriverInterface;
 use Nuklon\PaymentGateway\DTO\CreatePaymentRequest;
