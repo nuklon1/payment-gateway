@@ -36,14 +36,14 @@ final class PlategaDriverTest extends TestCase
             httpClient: $this->httpClient,
             requestFactory: $this->factory,
             streamFactory: $this->factory,
-            baseUrl: 'https://payplatform.cc',
+            baseUrl: 'https://platega.io',
         );
 
         $this->httpClient->enqueueResponse(
             $this->factory->createResponse(200)->withBody(
                 $this->factory->createStream((string) json_encode([
                     'transactionId' => 'pl_tx_10',
-                    'redirect' => 'https://payplatform.cc/pay/pl_tx_10',
+                    'redirect' => 'https://platega.io/pay/pl_tx_10',
                 ]))
             )
         );
@@ -58,7 +58,7 @@ final class PlategaDriverTest extends TestCase
         ));
 
         self::assertSame('pl_tx_10', $response->transactionId);
-        self::assertSame('https://payplatform.cc/pay/pl_tx_10', $response->paymentUrl);
+        self::assertSame('https://platega.io/pay/pl_tx_10', $response->paymentUrl);
         self::assertSame(PaymentStatus::Pending, $response->status);
 
         $sent = $this->httpClient->sentRequests[0];
@@ -93,7 +93,7 @@ final class PlategaDriverTest extends TestCase
             $this->factory->createResponse(200)->withBody(
                 $this->factory->createStream((string) json_encode([
                     'transactionId' => 'pl_tx_11',
-                    'url' => 'https://payplatform.cc/sbp/pl_tx_11',
+                    'url' => 'https://platega.io/sbp/pl_tx_11',
                 ]))
             )
         );
@@ -106,7 +106,7 @@ final class PlategaDriverTest extends TestCase
         ));
 
         self::assertSame('pl_tx_11', $response->transactionId);
-        self::assertSame('https://payplatform.cc/sbp/pl_tx_11', $response->paymentUrl);
+        self::assertSame('https://platega.io/sbp/pl_tx_11', $response->paymentUrl);
 
         $sent = $this->httpClient->sentRequests[0];
         self::assertSame('/transaction/process', $sent->getUri()->getPath());
@@ -186,5 +186,36 @@ final class PlategaDriverTest extends TestCase
 
         $this->expectException(PaymentException::class);
         $driver->handleWebhook($request);
+    }
+
+    public function testCheckStatusFetchesTransactionAndMapsStatus(): void
+    {
+        $driver = new PlategaDriver('merch_1', 'sec_1', $this->httpClient, $this->factory, $this->factory);
+
+        $this->httpClient->enqueueResponse(
+            $this->factory->createResponse(200)->withBody(
+                $this->factory->createStream((string) json_encode([
+                    'id' => 'pl_tx_77',
+                    'payload' => 'order-77',
+                    'status' => 'CONFIRMED',
+                    'paymentDetails' => [
+                        'amount' => '399.00',
+                        'currency' => 'RUB',
+                    ],
+                ]))
+            )
+        );
+
+        $result = $driver->checkStatus('pl_tx_77');
+
+        self::assertSame(PaymentStatus::Paid, $result->status);
+        self::assertSame('pl_tx_77', $result->transactionId);
+        self::assertSame('order-77', $result->orderId);
+        self::assertNotNull($result->money);
+        self::assertTrue($result->money->equals(new Money(399, 'RUB')));
+
+        $sent = $this->httpClient->sentRequests[0];
+        self::assertSame('GET', $sent->getMethod());
+        self::assertSame('/transaction/pl_tx_77', $sent->getUri()->getPath());
     }
 }

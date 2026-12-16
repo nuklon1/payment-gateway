@@ -8,6 +8,7 @@ use Nuklon\PaymentGateway\Drivers\TelegramStarsDriver;
 use Nuklon\PaymentGateway\DTO\CreatePaymentRequest;
 use Nuklon\PaymentGateway\Enums\PaymentStatus;
 use Nuklon\PaymentGateway\Exceptions\PaymentException;
+use Nuklon\PaymentGateway\Exceptions\UnsupportedOperationException;
 use Nuklon\PaymentGateway\Tests\General\MockHttpClient;
 use Nuklon\PaymentGateway\ValueObjects\Money;
 use Nyholm\Psr7\Factory\Psr17Factory;
@@ -126,5 +127,13 @@ final class TelegramStarsDriverTest extends TestCase
         self::assertSame('50', $paidRes->money->amount);
         self::assertSame('XTR', $paidRes->money->currency);
         self::assertSame(50, $paidRes->money->toInt());
+    }
+
+    public function testCheckStatusThrowsUnsupportedOperationException(): void
+    {
+        $driver = new TelegramStarsDriver('123:ABC', $this->httpClient, $this->factory, $this->factory);
+
+        $this->expectException(UnsupportedOperationException::class);
+        $driver->checkStatus('order-200');
     }
 }

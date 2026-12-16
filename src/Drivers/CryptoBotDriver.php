@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nuklon\PaymentGateway\Drivers;
 
+use InvalidArgumentException;
 use Nuklon\PaymentGateway\DTO\CreatePaymentRequest;
 use Nuklon\PaymentGateway\DTO\PaymentResponse;
 use Nuklon\PaymentGateway\DTO\WebhookPayload;
@@ -17,14 +18,14 @@ use Psr\Http\Message\StreamFactoryInterface;
 
 final readonly class CryptoBotDriver extends AbstractJsonDriver
 {
-    private const array FIAT_CURRENCIES = ['RUB', 'USD', 'EUR', 'BYN', 'UAH', 'GBP', 'CNY', 'KZT', 'UZS', 'GEL', 'TRY', 'AMD', 'THB', 'INR', 'BRL', 'IDR', 'AZN', 'AED', 'PLN', 'ILS'];
+    private const array FIAT_CURRENCIES = ['RUB', 'USD', 'EUR'];
 
     public function __construct(
         private string $apiToken,
         ClientInterface $httpClient,
         RequestFactoryInterface $requestFactory,
         StreamFactoryInterface $streamFactory,
-        private string $baseUrl = 'https://crypt.bot',
+        private string $baseUrl = 'https://pay.crypt.bot/api',
     ) {
         parent::__construct($httpClient, $requestFactory, $streamFactory);
     }
@@ -107,28 +108,63 @@ final readonly class CryptoBotDriver extends AbstractJsonDriver
         /** @var array<string, mixed> $invoice */
         $invoice = $data['payload'];
 
+        return $this->mapInvoiceToPayload($invoice);
+    }
+
+    public function checkStatus(string $transactionId): WebhookPayload
+    {
+        $response = $this->sendJson(
+            method: 'POST',
+            url: rtrim($this->baseUrl, '/') . '/getInvoices',
+            payload: [
+                'invoice_ids' => $transactionId,
+            ],
+            headers: ['Crypto-Pay-API-Token' => $this->apiToken],
+        );
+
+        if (($response['ok'] ?? false) !== true || !isset($response['result']['items']) || !is_array($response['result']['items'])) {
+            throw new PaymentException('CryptoBot getInvoices error: ' . json_encode($response));
+        }
+
+        /** @var array<string, mixed>|null $invoice */
+        $invoice = $response['result']['items'][0] ?? null;
+        if ($invoice === null) {
+            throw new PaymentException("CryptoBot invoice [{$transactionId}] not found.");
+        }
+
+        return $this->mapInvoiceToPayload($invoice, $transactionId);
+    }
+
+    /**
+     * @param array<string, mixed> $invoice
+     */
+    private function mapInvoiceToPayload(array $invoice, string $fallbackTransactionId = ''): WebhookPayload
+    {
         $status = match ($invoice['status'] ?? '') {
             'paid' => PaymentStatus::Paid,
             'expired' => PaymentStatus::Canceled,
             default => PaymentStatus::Pending,
         };
 
-        // Если счет был выставлен в фиате, CryptoBot возвращает currency_type = 'fiat' и поле 'fiat'
         $currency = ($invoice['currency_type'] ?? 'crypto') === 'fiat'
             ? (string) ($invoice['fiat'] ?? '')
             : (string) ($invoice['asset'] ?? '');
 
-        $money = new Money(
-            amount: (string) ($invoice['amount'] ?? '0'),
-            currency: $currency,
-        );
+        try {
+            $money = new Money(
+                amount: (string) ($invoice['amount'] ?? '0'),
+                currency: $currency,
+            );
+        } catch (InvalidArgumentException $e) {
+            throw new PaymentException('Invalid CryptoBot invoice amount or currency: ' . $e->getMessage(), 0, $e);
+        }
 
         return new WebhookPayload(
-            transactionId: (string) ($invoice['invoice_id'] ?? ''),
+            transactionId: (string) ($invoice['invoice_id'] ?? $fallbackTransactionId),
             orderId: (string) ($invoice['payload'] ?? ''),
             status: $status,
             money: $money,
-            rawPayload: $data,
+            rawPayload: $invoice,
         );
     }
 }

@@ -10,6 +10,7 @@ use Nuklon\PaymentGateway\DTO\PaymentResponse;
 use Nuklon\PaymentGateway\DTO\WebhookPayload;
 use Nuklon\PaymentGateway\Enums\PaymentStatus;
 use Nuklon\PaymentGateway\Exceptions\PaymentException;
+use Nuklon\PaymentGateway\Exceptions\UnsupportedOperationException;
 use Nuklon\PaymentGateway\ValueObjects\Money;
 use Psr\Http\Client\ClientInterface;
 use Psr\Http\Message\RequestFactoryInterface;
@@ -24,7 +25,7 @@ final readonly class TelegramStarsDriver extends AbstractJsonDriver
         RequestFactoryInterface $requestFactory,
         StreamFactoryInterface $streamFactory,
         private ?string $webhookSecretToken = null, // Задается в setWebhook(secret_token: ...)
-        private string $baseUrl = 'https://telegram.org',
+        private string $baseUrl = 'https://api.telegram.org',
     ) {
         parent::__construct($httpClient, $requestFactory, $streamFactory);
     }
@@ -147,5 +148,10 @@ final readonly class TelegramStarsDriver extends AbstractJsonDriver
     private function botMethodUrl(string $method): string
     {
         return rtrim($this->baseUrl, '/') . '/bot' . $this->botToken . '/' . $method;
+    }
+
+    public function checkStatus(string $transactionId): WebhookPayload
+    {
+        throw new UnsupportedOperationException('TelegramStarsDriver does not support checking payment status via API.');
     }
 }
