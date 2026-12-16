@@ -154,4 +154,40 @@ final class CryptoBotDriverTest extends TestCase
         $this->expectException(PaymentException::class);
         $driver->handleWebhook($request);
     }
+
+    public function testCheckStatusReturnsPaidPayload(): void
+    {
+        $driver = new CryptoBotDriver('test_crypto_token', $this->httpClient, $this->factory, $this->factory);
+
+        $this->httpClient->enqueueResponse(
+            $this->factory->createResponse(200)->withBody(
+                $this->factory->createStream((string) json_encode([
+                    'ok' => true,
+                    'result' => [
+                        'items' => [
+                            [
+                                'invoice_id' => 98765,
+                                'payload' => 'order-100',
+                                'status' => 'paid',
+                                'currency_type' => 'fiat',
+                                'fiat' => 'RUB',
+                                'amount' => '199.00',
+                            ],
+                        ],
+                    ],
+                ]))
+            )
+        );
+
+        $result = $driver->checkStatus('98765');
+
+        self::assertSame(PaymentStatus::Paid, $result->status);
+        self::assertSame('98765', $result->transactionId);
+        self::assertSame('order-100', $result->orderId);
+        self::assertNotNull($result->money);
+        self::assertTrue($result->money->equals(new Money(199, 'RUB')));
+
+        $sentBody = json_decode((string) $this->httpClient->sentRequests[0]->getBody(), true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame('98765', $sentBody['invoice_ids']);
+    }
 }

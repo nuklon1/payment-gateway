@@ -14,4 +14,6 @@ interface PaymentDriverInterface
     public function create(CreatePaymentRequest $request): PaymentResponse;
 
     public function handleWebhook(ServerRequestInterface $request): WebhookPayload;
+
+    public function checkStatus(string $transactionId): WebhookPayload;
 }

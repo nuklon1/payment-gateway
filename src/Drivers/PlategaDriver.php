@@ -24,7 +24,7 @@ final readonly class PlategaDriver extends AbstractJsonDriver
         ClientInterface $httpClient,
         RequestFactoryInterface $requestFactory,
         StreamFactoryInterface $streamFactory,
-        private string $baseUrl = 'https://payplatform.cc',
+        private string $baseUrl = 'https://platega.io',
     ) {
         parent::__construct($httpClient, $requestFactory, $streamFactory);
     }
@@ -104,6 +104,28 @@ final readonly class PlategaDriver extends AbstractJsonDriver
 
         $data = $this->parseJsonBody((string) $request->getBody());
 
+        return $this->mapTransactionToPayload($data);
+    }
+
+    public function checkStatus(string $transactionId): WebhookPayload
+    {
+        $data = $this->sendJson(
+            method: 'GET',
+            url: rtrim($this->baseUrl, '/') . '/transaction/' . urlencode($transactionId),
+            headers: [
+                'X-MerchantId' => $this->merchantId,
+                'X-Secret' => $this->secretKey,
+            ],
+        );
+
+        return $this->mapTransactionToPayload($data, $transactionId);
+    }
+
+    /**
+     * @param array<string, mixed> $data
+     */
+    private function mapTransactionToPayload(array $data, string $fallbackTransactionId = ''): WebhookPayload
+    {
         $status = match ($data['status'] ?? '') {
             'CONFIRMED' => PaymentStatus::Paid,
             'CANCELED' => PaymentStatus::Canceled,
@@ -114,15 +136,15 @@ final readonly class PlategaDriver extends AbstractJsonDriver
 
         try {
             $money = new Money(
-                amount: (string) ($data['amount'] ?? '0'),
-                currency: (string) ($data['currency'] ?? 'RUB'),
+                amount: (string) ($data['paymentDetails']['amount'] ?? $data['amount'] ?? '0'),
+                currency: (string) ($data['paymentDetails']['currency'] ?? $data['currency'] ?? 'RUB'),
             );
         } catch (InvalidArgumentException $e) {
-            throw new PaymentException('Invalid Platega webhook amount or currency: ' . $e->getMessage(), 0, $e);
+            throw new PaymentException('Invalid Platega transaction amount or currency: ' . $e->getMessage(), 0, $e);
         }
 
         return new WebhookPayload(
-            transactionId: (string) ($data['id'] ?? ''),
+            transactionId: (string) ($data['id'] ?? $data['transactionId'] ?? $fallbackTransactionId),
             orderId: (string) ($data['payload'] ?? ''),
             status: $status,
             money: $money,

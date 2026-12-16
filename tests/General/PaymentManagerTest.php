@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nuklon\PaymentGateway\Tests\General;
 
+use LogicException;
 use Nuklon\PaymentGateway\Contracts\PaymentDriverInterface;
 use Nuklon\PaymentGateway\DTO\CreatePaymentRequest;
 use Nuklon\PaymentGateway\DTO\PaymentResponse;
@@ -30,7 +31,12 @@ final class PaymentManagerTest extends TestCase
 
             public function handleWebhook(ServerRequestInterface $request): WebhookPayload
             {
-                throw new \LogicException('Not used');
+                throw new LogicException('Not used');
+            }
+
+            public function checkStatus(string $transactionId): WebhookPayload
+            {
+                throw new LogicException('Not used');
             }
         };
 
