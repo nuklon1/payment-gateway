@@ -1,6 +1,17 @@
 {
     "name": "nuklon/payment-gateway",
     "description": "Unified php payment gateway for fiat, crypto and telegram stars",
+    "keywords": [
+      "payment",
+      "gateway",
+      "telegram-stars",
+      "xtr",
+      "cryptobot",
+      "crypto-pay",
+      "platega",
+      "sbp",
+      "psr-18"
+    ],
     "type": "library",
     "license": "MIT",
     "autoload": {
